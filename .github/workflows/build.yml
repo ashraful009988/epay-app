@@ -1,0 +1,48 @@
+name: Build APK
+on: [push, workflow_dispatch]
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: proj
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+      - uses: oven-sh/setup-bun@v2
+      - uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: 21
+      - name: Unzip
+        working-directory: .
+        run: unzip -q "$(ls *.zip | head -1)" -d proj
+      - run: bun install
+      - name: SPA mode
+        run: |
+          cat > vite.config.ts <<'EOF'
+          import { defineConfig } from "@lovable.dev/vite-tanstack-config";
+          export default defineConfig({
+            tanstackStart: { spa: { enabled: true } },
+          });
+          EOF
+      - run: bunx vite build
+      - name: Prepare www
+        run: |
+          SHELL_FILE=$(find . -path ./node_modules -prune -o -name _shell.html -print | head -1)
+          CLIENT=$(dirname "$SHELL_FILE")
+          cp -r "$CLIENT" www
+          cp www/_shell.html www/index.html
+      - name: Capacitor Android
+        run: |
+          bun add @capacitor/core@7 @capacitor/cli@7 @capacitor/android@7
+          npx cap init "E PaY" com.epay.app --web-dir www
+          npx cap add android
+          npx cap sync android
+      - run: cd android && chmod +x gradlew && ./gradlew assembleDebug
+      - uses: actions/upload-artifact@v4
+        with:
+          name: epay-apk
+          path: proj/android/app/build/outputs/apk/debug/*.apk
